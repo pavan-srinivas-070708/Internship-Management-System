@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Applicants</title>
+    <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<nav class="navbar">
+    <div class="brand">🎓 Internship Portal</div>
+    <div id="navLinks" class="nav-links"></div>
+</nav>
+
+<main class="container">
+    <div class="top-row">
+        <div>
+            <h1>Applicants</h1>
+            <p class="muted">Review students who applied to your internships.</p>
+        </div>
+        <a class="btn secondary" href="company-dashboard.html">Back to Dashboard</a>
+    </div>
+
+    <div id="applicantList" style="margin-top:20px"></div>
+</main>
+
+<script src="../js/main.js"></script>
+<script>
+const API = 'http://localhost:8080/api';
+
+function escapeHtml(value) {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+}
+
+async function loadApplicants() {
+    const user = requireRole('COMPANY');
+    if (!user) return;
+
+    const list = document.getElementById('applicantList');
+    const opportunityId = new URLSearchParams(window.location.search).get('opportunityId');
+
+    try {
+        let url = `${API}/applications/company/${user.id}`;
+        if (opportunityId) {
+            url = `${API}/applications/opportunity/${opportunityId}`;
+        }
+
+        const response = await fetch(url);
+        if (!response.ok) throw new Error('Unable to load applicants');
+
+        let applications = await response.json();
+
+        // When viewing a specific opportunity, verify it belongs to this company.
+        if (opportunityId) {
+            const opportunityResponse = await fetch(`${API}/opportunities/${opportunityId}`);
+            if (!opportunityResponse.ok) throw new Error('Opportunity not found');
+            const opportunity = await opportunityResponse.json();
+
+            if (Number(opportunity.companyId) !== Number(user.id)) {
+                throw new Error('You are not allowed to view these applicants.');
+            }
+        }
+
+        if (!applications.length) {
+            list.innerHTML = '<div class="notice">No students have applied yet.</div>';
+            return;
+        }
+
+        list.innerHTML = applications.map(a => {
+            const status = a.status || 'Applied';
+            const actionButtons = status === 'Applied'
+                ? `
+                    <button class="btn" onclick="updateApplication(${a.id}, 'Accepted')">Accept</button>
+                    <button class="btn secondary" onclick="updateApplication(${a.id}, 'Rejected')">Reject</button>
+                  `
+                : `<span class="badge">${escapeHtml(status)}</span>`;
+
+            return `
+                <div class="card">
+                    <h2>${escapeHtml(a.studentName)}</h2>
+                    <p><strong>Opportunity:</strong> ${escapeHtml(a.opportunityTitle)}</p>
+                    <p><strong>Applied on:</strong> ${escapeHtml(a.applicationDate)}</p>
+                    <p><strong>Status:</strong> ${escapeHtml(status)}</p>
+                    ${a.remarks ? `<p><strong>Remarks:</strong> ${escapeHtml(a.remarks)}</p>` : ''}
+                    <div class="button-row" style="margin-top:12px">${actionButtons}</div>
+                </div>
+            `;
+        }).join('');
+    } catch (error) {
+        list.innerHTML = `<div class="notice error">${escapeHtml(error.message)}</div>`;
+    }
+}
+
+async function updateApplication(applicationId, status) {
+    const user = requireRole('COMPANY');
+    if (!user) return;
+
+    const remarks = prompt(`Optional remarks for ${status}:`, '') || '';
+
+    try {
+        const response = await fetch(
+            `${API}/applications/${applicationId}/status?companyId=${user.id}&status=${status}`,
+            {
+                method: 'PUT',
+                headers: { 'Content-Type': 'text/plain' },
+                body: remarks
+            }
+        );
+
+        const text = await response.text();
+        if (!response.ok) throw new Error(text || 'Unable to update application');
+
+        alert(`Application ${status.toLowerCase()} successfully.`);
+        loadApplicants();
+    } catch (error) {
+        alert(error.message);
+    }
+}
+
+document.addEventListener('DOMContentLoaded', loadApplicants);
+</script>
+</body>
+</html>
